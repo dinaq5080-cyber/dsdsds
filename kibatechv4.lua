@@ -1,22 +1,21 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
-local Stats = game:GetService("Stats")
 
 local LocalPlayer = Players.LocalPlayer
 local TargetParent = game:GetService("CoreGui") or LocalPlayer:WaitForChild("PlayerGui")
 
 local SETTINGS = {
     CurrentMode = "Rage", 
-    Range = 85,            
-    LegitSmooth = 0.35, 
-    RageSmooth = 1.0,   
-    DashSpeed = 75,
+    Range = 75,            
+    LegitSmooth = 0.4, 
     BackOffset = 3.2,
+    FixedPing = 0.05,
 }
 
+-- [Создание UI]
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "KibaTech_V4"
+ScreenGui.Name = "KibaTech_V4_NoStats"
 ScreenGui.ResetOnSpawn = false
 if gethui then ScreenGui.Parent = gethui() else ScreenGui.Parent = TargetParent end
 
@@ -34,7 +33,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, 0, 0, 35)
 Title.BackgroundTransparency = 1
 Title.Text = "KIBA TECH V4"
-Title.TextSize = 14
+Title.TextSize = 16
 Title.Font = Enum.Font.SourceSansBold
 Title.Parent = MainFrame
 
@@ -90,27 +89,11 @@ local function isShiftLockDisabled()
     return UserInputService.MouseBehavior ~= Enum.MouseBehavior.LockCenter
 end
 
-local function getPingTime()
-    local ping = 0.05
-    local success, err = pcall(function()
-        if Stats and Stats:FindFirstChild("Network") then
-            local serverStats = Stats.Network:FindFirstChild("ServerStatsItem")
-            if serverStats then
-                local dataPing = serverStats:FindFirstChild("Data Ping")
-                if dataPing then
-                    ping = dataPing:GetValue() / 1000
-                end
-            end
-        end
-    end)
-    return success and ping or 0.06
-end
-
 local function isTargetInRagdoll(targetChar)
     local humanoid = targetChar:FindFirstChildOfClass("Humanoid")
     local root = targetChar:FindFirstChild("HumanoidRootPart")
     if not humanoid or not root then return false end
-    return humanoid.PlatformStand or root.AssemblyLinearVelocity.Magnitude > 18
+    return humanoid.PlatformStand or root.AssemblyLinearVelocity.Magnitude > 35
 end
 
 local function getTarget()
@@ -146,34 +129,26 @@ RunService.Heartbeat:Connect(function(deltaTime)
     if targetRoot then
         local enemyVelocity = targetRoot.AssemblyLinearVelocity
         local distance = (myRoot.Position - targetRoot.Position).Magnitude
+        local proximityFactor = math.clamp(distance / 45, 0.1, 1.0)
+        local networkPrediction = (SETTINGS.FixedPing + 0.05) * proximityFactor
+        local serverPos = targetRoot.Position + (enemyVelocity * networkPrediction)
+        local velocityH = Vector3.new(enemyVelocity.X, 0, enemyVelocity.Z)
+        local straightBackVector = Vector3.new(0, 0, 0)
         
-        local lookAtTarget
-        
-        if distance < 5 then
-            lookAtTarget = Vector3.new(targetRoot.Position.X, myRoot.Position.Y, targetRoot.Position.Z)
+        if velocityH.Magnitude > 3 then
+            straightBackVector = -velocityH.Unit
         else
-            local currentPing = getPingTime()
-            local timeToReach = distance / math.max(SETTINGS.DashSpeed, 1)
-            local totalPredictionTime = timeToReach + currentPing
-            local predictedEnemyPos = targetRoot.Position + (enemyVelocity * totalPredictionTime)
-            local velocityH = Vector3.new(enemyVelocity.X, 0, enemyVelocity.Z)
-            local straightBackVector = Vector3.new(0, 0, 0)
-            
-            if velocityH.Magnitude > 2 then
-                straightBackVector = -velocityH.Unit
-            else
-                straightBackVector = (myRoot.Position - predictedEnemyPos).Unit
-            end
+            straightBackVector = (myRoot.Position - serverPos).Unit
+        end
 
-            local dynamicOffset = SETTINGS.BackOffset
-            if distance < 10 then
-                dynamicOffset = math.clamp(SETTINGS.BackOffset * (distance / 10), 1.0, SETTINGS.BackOffset)
-            end
-            
-            local finalInterceptPoint = predictedEnemyPos + (straightBackVector * dynamicOffset)
-            lookAtTarget = Vector3.new(finalInterceptPoint.X, myRoot.Position.Y, finalInterceptPoint.Z)
+        local dynamicOffset = SETTINGS.BackOffset
+        if distance < 8 then
+            dynamicOffset = math.clamp(SETTINGS.BackOffset * (distance / 8), 1.0, SETTINGS.BackOffset)
         end
         
+        local backPoint = serverPos + (straightBackVector * dynamicOffset)
+        local finalTargetPoint = Vector3.new(backPoint.X, targetRoot.Position.Y, backPoint.Z)
+        local lookAtTarget = Vector3.new(finalTargetPoint.X, myRoot.Position.Y, finalTargetPoint.Z)
         local targetCFrame = CFrame.lookAt(myRoot.Position, lookAtTarget)
         
         if SETTINGS.CurrentMode == "Rage" then
