@@ -16,7 +16,7 @@ local SETTINGS = {
 }
 
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "KibaTech_V4_Intercept"
+ScreenGui.Name = "KibaTech_V4"
 ScreenGui.ResetOnSpawn = false
 if gethui then ScreenGui.Parent = gethui() else ScreenGui.Parent = TargetParent end
 
